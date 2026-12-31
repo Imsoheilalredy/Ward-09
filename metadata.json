@@ -1,0 +1,6 @@
+{
+  "name": "WARD 09",
+  "description": "Stage 01 of WARD 09, a first-person 3D low-poly psychological horror exploration foundation set in an abandoned psychiatric hospital.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
