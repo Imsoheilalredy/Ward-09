@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background-color: #080b0a;
+    color: #d6d3c4;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* === VINTAGE HORROR TYPOGRAPHY SYSTEM (100% Offline Local Fonts) === */
+
+/* Major Titles & Institutional Headers */
+.font-display,
+.font-title {
+  font-family: 'IM Fell English SC', Georgia, 'Times New Roman', serif;
+  letter-spacing: 0.06em;
+  text-wrap: balance;
+}
+
+/* Atmospheric Labels, Clinical Notes, Subtitles & Horror Announcements */
+.font-document {
+  font-family: 'Special Elite', 'Courier New', monospace;
+}
+
+/* HUD Readouts, Technical Information & Tabular Numerical Displays */
+.font-mono-tech {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-stroke {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
+}
+
+/* Safe-area utility helpers for Android / notched mobile landscape viewports */
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.safe-x {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+/* Allow vertical scrolling inside modal sheets on small landscape screens without rubber-band navigation */
+.modal-scroll {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+/* === ATMOSPHERIC VIGNETTES (Compositor-safe, zero backdrop-filter) === */
+
+.vignette-horror {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0) 46%,
+    rgba(5, 8, 7, 0.56) 80%,
+    rgba(3, 5, 4, 0.9) 100%
+  );
+}
+
+.vignette-crouch {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0) 32%,
+    rgba(4, 7, 6, 0.7) 75%,
+    rgba(2, 4, 3, 0.95) 100%
+  );
+}
+
+.vignette-ghost {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(16, 32, 38, 0.05) 42%,
+    rgba(20, 44, 54, 0.42) 86%,
+    rgba(8, 18, 22, 0.78) 100%
+  );
+}
+
+/* Subtle static vintage scanline grain (zero layout cost, compositor-only) */
+.film-grain-overlay {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.015) 0px,
+    rgba(255, 255, 255, 0.015) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+/* === STAGE 04 PRESENTATION & TRANSITION ANIMATIONS (Compositor-Only) === */
+
+@keyframes wardModalReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wardCountdownPulse {
+  0% {
+    opacity: 0.3;
+    transform: scale(1.16);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes wardRowReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes wardGhostAwaken {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes wardChasePulse {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.anim-modal-reveal {
+  animation: wardModalReveal 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-countdown-stamp {
+  animation: wardCountdownPulse 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-row-reveal {
+  animation: wardRowReveal 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-ghost-awaken {
+  animation: wardGhostAwaken 2.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-chase-pulse {
+  animation: wardChasePulse 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-modal-reveal,
+  .anim-countdown-stamp,
+  .anim-row-reveal,
+  .anim-ghost-awaken,
+  .anim-chase-pulse {
+    animation: none !important;
+  }
+}
