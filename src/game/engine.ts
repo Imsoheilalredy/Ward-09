@@ -37,7 +37,8 @@ import {
 } from './characterModels';
 import { DEFAULT_SETTINGS, GameSettings } from './settings';
 import { ActiveJumpscareEvent, JumpscareDirector } from './jumpscareSystem';
-import { DifficultyRules, resolveDifficultyRules } from '../shared/difficulty';
+import { CustomMatchConfig, DifficultyRules, MatchModeId, resolveDifficultyRules } from '../shared/difficulty';
+import { PatientInstance, SuspiciousSound, TargetableSurvivor } from '../server/patientAI';
 import {
   buildNoteWithSecrets,
   createInactiveLocalSecrets,
@@ -215,6 +216,14 @@ export class Ward09Engine {
   private lastMatchStatus: MatchStatus = 'lobby';
   private connectionLost = false;
   private activeDifficultyRules: DifficultyRules = resolveDifficultyRules('medium');
+
+  // Solo Survival & Escape mode state (client-side PatientInstance AI)
+  private soloPatients: PatientInstance[] = [];
+  private soloElapsedSec = 0;
+  private soloBreakerActivated = false;
+  private soloOutcome: 'playing' | 'escaped' | 'caught' = 'playing';
+  private soloHidesUsed = 0;
+  private soloDoorsInteracted = 0;
 
   // Flashlight rig
   private flashlight: THREE.SpotLight;
@@ -497,6 +506,7 @@ export class Ward09Engine {
     this.appliedRoom000Active = room000Active;
     this.currentLayout = generateHospitalLayout(normalizedSeed, { room000Active });
     this.world = buildHospitalWorld(this.scene, this.materials, this.maxAniso, this.currentLayout);
+    this.world.setRoom000Active(room000Active);
     this.watcherCrtOrigMat = this.world.crtScreenMesh?.material ?? null;
     this.world.setFrozenClockTime(this.sharedSecrets.frozenClockTime);
     this.colliders = buildWorldColliders({
@@ -515,6 +525,8 @@ export class Ward09Engine {
     this.sharedSecrets = secrets;
     if (this.appliedRoom000Active !== secrets.room000Active) {
       this.applyHospitalLayout(this.currentMapSeed, secrets.room000Active);
+    } else {
+      this.world.setRoom000Active(secrets.room000Active);
     }
     this.world.setFrozenClockTime(secrets.frozenClockTime);
     document.body.dataset.room000 = String(secrets.room000Active);
@@ -638,6 +650,112 @@ export class Ward09Engine {
     }
   }
 
+  public requestPointerLock(): void {
+    this.audio.unlock();
+    if (this.phase === 'playing' && !this.activeNote && !this.modalOpen) {
+      this.controller.requestPointerLock();
+    }
+  }
+
+  private spawnSoloPatients(): void {
+    this.clearNetworkActors();
+    this.soloPatients = [];
+    const spawnPool = this.currentLayout.patientSpawnWaypoints;
+    const count = this.activeDifficultyRules.patientCount;
+    for (let i = 0; i < count; i++) {
+      const spawnWp = spawnPool[i % spawnPool.length];
+      const seed = ((this.currentMapSeed * 31 + 1009 + i * 7919) >>> 0) % 900000 + 17;
+      const pt = new PatientInstance(
+        `solo_patient_${i + 1}`,
+        spawnWp,
+        seed,
+        this.activeDifficultyRules,
+        this.currentLayout.waypoints,
+      );
+      this.soloPatients.push(pt);
+      const actor = createPatientActor(pt.id, this.patientAssets);
+      this.scene.add(actor.root);
+      this.patientActors.set(pt.id, actor);
+    }
+  }
+
+  private emitSoloSound(sound: ClientSoundPayload): void {
+    if (this.isMultiplayer || this.phase !== 'playing' || this.soloOutcome !== 'playing') return;
+    const baseRadii: Record<ClientSoundPayload['kind'], number> = {
+      sprint: 11.5,
+      door: 13.0,
+      locker: 10.5,
+      breaker: 19.0,
+    };
+    const baseRadius = baseRadii[sound.kind] ?? 10;
+    const radius =
+      sound.kind === 'locker'
+        ? baseRadius * this.activeDifficultyRules.lockerNoiseMultiplier
+        : baseRadius;
+    const cue: SuspiciousSound = {
+      x: sound.x,
+      y: sound.y,
+      z: sound.z,
+      radius,
+      timestamp: this.soloElapsedSec,
+    };
+    const basementDoor = this.currentLayout.doors.find((d) => d.id === 'door_basement');
+    const basementUnlocked = !basementDoor?.locked || this.playerState.unlockedDoors.has('door_basement');
+    for (const pt of this.soloPatients) {
+      pt.hearSound(cue, basementUnlocked, this.temporarilyLockedDoors);
+    }
+  }
+
+  private handleSoloBreaker(): { activated: boolean; toast: string } {
+    if (this.soloBreakerActivated) {
+      return {
+        activated: false,
+        toast: 'Breaker already online — escape through the Reception South Exit!',
+      };
+    }
+    this.soloBreakerActivated = true;
+    this.soloEventScheduler?.stabilizePowerEvents();
+    this.soloPowerState = 'normal';
+    this.emergencyLightsActive = false;
+    this.emitSoloSound({ x: 1.84, y: -3.4, z: -34.5, kind: 'breaker' });
+    this.audio.playPowerEventSound('normal');
+    return {
+      activated: true,
+      toast: 'B1 Emergency Breaker online! Return to the Reception South Exit to escape!',
+    };
+  }
+
+  public startSoloWithConfig(opts: {
+    matchMode: MatchModeId;
+    customConfig?: Partial<CustomMatchConfig>;
+    seed?: number | null;
+    requestLock?: boolean;
+  }): void {
+    this.isMultiplayer = false;
+    this.activeDifficultyRules = resolveDifficultyRules(opts.matchMode, opts.customConfig);
+    const chosenSeed = normalizeMapSeed(opts.seed);
+    this.applyHospitalLayout(chosenSeed, false);
+    this.resetWorldVisuals();
+    this.playerState = createInitialPlayerState();
+    this.soloElapsedSec = 0;
+    this.soloBreakerActivated = false;
+    this.soloOutcome = 'playing';
+    this.soloHidesUsed = 0;
+    this.soloDoorsInteracted = 0;
+    this.dangerLevel = 0;
+    this.wasChasedNear = false;
+    this.activeNote = null;
+    this.statusToast = null;
+    this.toastTimer = 0;
+    this.rollSoloSecrets();
+    this.initSoloEventScheduler();
+    this.spawnSoloPatients();
+    this.startGame(opts.requestLock ?? true, true);
+    this.showToast(
+      `${this.activeDifficultyRules.badgeLabel} · ${this.currentLayout.summary.topologyLabel} (${formatSeedCode(this.currentMapSeed)})`,
+    );
+  }
+
   public startGame(requestLock = true, unlockAudio = true): void {
     if (unlockAudio) {
       this.audio.unlock();
@@ -649,8 +767,16 @@ export class Ward09Engine {
       document.activeElement.blur();
     }
     if (!this.isMultiplayer && this.phase === 'title') {
-      this.rollSoloSecrets();
-      this.initSoloEventScheduler();
+      if (this.soloPatients.length === 0) {
+        this.soloElapsedSec = 0;
+        this.soloBreakerActivated = false;
+        this.soloOutcome = 'playing';
+        this.soloHidesUsed = 0;
+        this.soloDoorsInteracted = 0;
+        this.rollSoloSecrets();
+        this.initSoloEventScheduler();
+        this.spawnSoloPatients();
+      }
     }
     this.spawnIntroTimer = 0.55;
     this.lockerCamBlend = 1;
@@ -698,19 +824,29 @@ export class Ward09Engine {
     this.publishHud(true);
   }
 
-  public restartGame(): void {
+  public restartGame(sameSeed = false): void {
     if (this.isMultiplayer) return;
-    const nextSeed = normalizeMapSeed(
-      (this.currentMapSeed + 104729 + Math.floor(Math.random() * 50000)) >>> 0,
-    );
+    const nextSeed = sameSeed
+      ? this.currentMapSeed
+      : normalizeMapSeed(
+          (this.currentMapSeed + 104729 + Math.floor(Math.random() * 50000)) >>> 0,
+        );
     this.applyHospitalLayout(nextSeed, false);
     this.resetWorldVisuals();
     this.playerState = createInitialPlayerState();
+    this.soloElapsedSec = 0;
+    this.soloBreakerActivated = false;
+    this.soloOutcome = 'playing';
+    this.soloHidesUsed = 0;
+    this.soloDoorsInteracted = 0;
+    this.dangerLevel = 0;
+    this.wasChasedNear = false;
     this.activeNote = null;
     this.statusToast = null;
     this.toastTimer = 0;
     this.rollSoloSecrets();
     this.initSoloEventScheduler();
+    this.spawnSoloPatients();
     this.startGame(false);
     this.showToast(
       `Entered Ward 09 · ${this.currentLayout.summary.topologyLabel} (${formatSeedCode(this.currentMapSeed)})`,
@@ -723,6 +859,13 @@ export class Ward09Engine {
     this.controller.exitPointerLock();
     this.audio.setPaused(true);
     this.audio.updateThreatProximity(0.016, 999, false);
+    if (!this.isMultiplayer) {
+      this.clearNetworkActors();
+      this.soloPatients = [];
+      this.soloOutcome = 'playing';
+      this.dangerLevel = 0;
+      this.wasChasedNear = false;
+    }
     this.setBodyState('title');
     this.publishHud(true);
   }
@@ -1242,13 +1385,22 @@ export class Ward09Engine {
         });
       },
       onEmitSound: (sound) => {
-        this.networkHooks?.onEmitSound(sound);
+        if (this.isMultiplayer) {
+          this.networkHooks?.onEmitSound(sound);
+        } else {
+          if (sound.kind === 'door') this.soloDoorsInteracted += 1;
+          this.emitSoloSound(sound);
+        }
       },
+      onSoloBreaker: () => this.handleSoloBreaker(),
     });
 
     if (res.lockerTransition) {
       this.lockerCamStartPos.set(prevCamX, prevCamY, prevCamZ);
       this.lockerCamBlend = 0;
+      if (!this.isMultiplayer && res.lockerTransition === 'enter') {
+        this.soloHidesUsed += 1;
+      }
     }
     if (res.openedNote) {
       this.activeNote = res.openedNote;
@@ -1848,9 +2000,9 @@ export class Ward09Engine {
     // Gently thicken atmospheric fog during hospital electrical blackouts or deep-shadow seeds
     const profileFog: Record<string, number> = {
       deep_shadow: 0.064,
-      cold_quarantine: 0.055,
-      amber_backup: 0.052,
-      fluorescent_decay: 0.048,
+      dim_emergency: 0.056,
+      unstable_ballasts: 0.052,
+      standard_decay: 0.048,
     };
     const baseFog = profileFog[this.currentLayout.lightingProfile] ?? 0.05;
     const targetFogDensity = activePowerState === 'blackout' ? baseFog + 0.015 : baseFog;
@@ -1930,19 +2082,23 @@ export class Ward09Engine {
             const isBasement = p.y < -1.5;
             if (stepRes.footstepTriggered && !inCountdown) {
               this.audio.playFootstep(stepRes.footstepWeight, isBasement);
-              if (
-                this.isMultiplayer &&
-                this.networkHooks &&
-                p.isSprinting &&
-                this.sprintSoundCooldown <= 0
-              ) {
+              if (p.isSprinting && this.sprintSoundCooldown <= 0) {
                 this.sprintSoundCooldown = 0.55;
-                this.networkHooks.onEmitSound({
-                  x: p.x,
-                  y: p.y,
-                  z: p.z,
-                  kind: 'sprint',
-                });
+                if (this.isMultiplayer && this.networkHooks) {
+                  this.networkHooks.onEmitSound({
+                    x: p.x,
+                    y: p.y,
+                    z: p.z,
+                    kind: 'sprint',
+                  });
+                } else if (!this.isMultiplayer) {
+                  this.emitSoloSound({
+                    x: p.x,
+                    y: p.y,
+                    z: p.z,
+                    kind: 'sprint',
+                  });
+                }
               }
             }
             if (stepRes.batteryDied) {
@@ -1971,7 +2127,92 @@ export class Ward09Engine {
             });
           }
 
+          // Solo Survival AI simulation (independent PatientInstance enemies + Escape win condition)
+          let soloPatientStates: ReturnType<PatientInstance['toNetworkState']>[] = [];
+          if (!this.isMultiplayer && this.soloOutcome === 'playing') {
+            this.soloElapsedSec += dt;
+            const localTarget: TargetableSurvivor = {
+              id: 'solo_player',
+              x: p.x,
+              y: p.y,
+              z: p.z,
+              alive: true,
+              isGhost: false,
+              isHiding: p.isHiding,
+              isCrouching: p.isCrouching,
+              flashlightOn: p.flashlightOn && p.battery > 0 && !p.isHiding,
+            };
+            const basementDoorLocked = Boolean(
+              this.currentLayout.doors.find((d) => d.id === 'door_basement')?.locked,
+            );
+            const lockedDoorIds = new Set<string>();
+            for (const d of this.currentLayout.doors) {
+              if (d.locked && !p.unlockedDoors.has(d.id)) {
+                lockedDoorIds.add(d.id);
+              }
+            }
+            const claimedTargets = new Map<string, number>();
+            for (const pt of this.soloPatients) {
+              if (pt.state === 'chase' && pt.targetPlayerId) {
+                claimedTargets.set(
+                  pt.targetPlayerId,
+                  (claimedTargets.get(pt.targetPlayerId) ?? 0) + 1,
+                );
+              }
+            }
+            for (const pt of this.soloPatients) {
+              const { caughtPlayerId } = pt.step(
+                dt,
+                [localTarget],
+                this.colliders,
+                p.openDoors,
+                p.unlockedDoors,
+                claimedTargets,
+                this.temporarilyLockedDoors,
+                basementDoorLocked,
+                lockedDoorIds,
+              );
+              const netState = pt.toNetworkState();
+              soloPatientStates.push(netState);
+              const actor = this.patientActors.get(pt.id);
+              if (actor) {
+                updatePatientActor(actor, netState, dt, this.elapsedTime);
+              }
+              if (caughtPlayerId && this.soloOutcome === 'playing') {
+                this.soloOutcome = 'caught';
+                this.eliminationFlashTimer = this.settings.reducedFlashing ? 0.55 : 1.05;
+                this.cameraTrauma = this.settings.reducedIntensity ? 0.25 : 0.65;
+                this.controller.clearInputs();
+                this.controller.exitPointerLock();
+                this.audio.playEliminationSting();
+                this.audio.playDefeatCue();
+                this.publishHud(true);
+                break;
+              }
+            }
+
+            // Solo Escape Win Condition: B1 Breaker activated + reached Reception South Exit
+            if (
+              this.soloOutcome === 'playing' &&
+              this.soloBreakerActivated &&
+              p.y > -1.0 &&
+              p.z >= 10.2 &&
+              Math.abs(p.x) <= 2.8
+            ) {
+              this.soloOutcome = 'escaped';
+              this.controller.clearInputs();
+              this.controller.exitPointerLock();
+              this.audio.updateThreatProximity(dt, 999, false);
+              this.audio.playVictoryCue();
+              this.publishHud(true);
+            }
+          }
+
           // Stage 06: Consistent enemy proximity horror (flashlight instability, acoustic muffling, heartbeat)
+          const activePatientsForHorror =
+            this.isMultiplayer && !inCountdown && this.roomSnapshot
+              ? this.roomSnapshot.patients
+              : soloPatientStates;
           const prox = evaluateEnemyProximityHorror({
             playerX: p.x,
             playerY: p.y,
@@ -1980,10 +2221,7 @@ export class Ward09Engine {
             elapsedTime: this.elapsedTime,
             reducedFlashing: this.settings.reducedFlashing,
             reducedIntensity: this.settings.reducedIntensity,
-            patients:
-              this.isMultiplayer && !inCountdown && this.roomSnapshot
-                ? this.roomSnapshot.patients
-                : [],
+            patients: activePatientsForHorror,
           });
           this.dangerLevel = prox.proximityIntensity;
           this.proximityFlashlightMult = prox.flashlightMultiplier;
@@ -2185,6 +2423,16 @@ export class Ward09Engine {
             remotePlayers,
           );
         }
+      } else if (this.phase === 'playing' && this.soloOutcome === 'playing' && this.soloPatients.length > 0) {
+        this.audio.updateSpatialEntities(
+          dt,
+          this.camera.position.x,
+          p.y,
+          this.camera.position.z,
+          p.yaw,
+          this.soloPatients.map((pt) => pt.toNetworkState()),
+          [],
+        );
       }
 
       this.audio.update(
@@ -2239,7 +2487,9 @@ export class Ward09Engine {
     const totalPlayers = snap ? snap.players.length : 1;
     const matchStatus: MatchStatus = snap?.status ?? 'playing';
     const countdownSec = snap && snap.status === 'countdown' ? Math.max(0, snap.countdownSec) : 0;
-    const matchElapsedSec = snap ? Math.max(0, Math.floor(snap.elapsedSec)) : 0;
+    const matchElapsedSec = snap
+      ? Math.max(0, Math.floor(snap.elapsedSec))
+      : Math.max(0, Math.floor(this.soloElapsedSec));
     const powerState: PowerEventState = this.isMultiplayer
       ? snap?.powerState ?? 'normal'
       : this.soloPowerState;
@@ -2289,7 +2539,7 @@ export class Ward09Engine {
       spectatingName: spectatedPlayer?.name ?? null,
       aliveCount,
       totalPlayers,
-      patientCount: snap?.patients.length ?? 0,
+      patientCount: snap ? snap.patients.length : this.soloPatients.length,
       dangerLevel: Number(this.dangerLevel.toFixed(2)),
       eliminationFlash: this.eliminationFlashTimer > 0,
       spawnIntroAlpha: Number(Math.min(1, this.spawnIntroTimer / 0.55).toFixed(2)),
@@ -2314,6 +2564,31 @@ export class Ward09Engine {
       ghostBoundaryHit: this.ghostBoundaryHit,
       ghostLivingSurvivorsCount: livingSpectatable.length,
       ghostSpectatingIndex: spectatedIdx >= 0 ? spectatedIdx + 1 : 0,
+      soloBreakerActivated: this.soloBreakerActivated,
+      soloObjective: this.isMultiplayer
+        ? null
+        : this.soloBreakerActivated
+          ? 'Escape via Reception South Exit'
+          : this.currentLayout.doors.some(
+                (d) => d.id === 'door_basement' && d.locked && !p.unlockedDoors.has('door_basement'),
+              ) && !p.inventoryKeys.has('key_basement')
+            ? 'Find Basement Key & Reset B1 Breaker'
+            : 'Reset B1 Emergency Breaker in Boiler Room',
+      soloOutcome: this.soloOutcome,
+      soloOutcomeStats:
+        !this.isMultiplayer && this.soloOutcome !== 'playing'
+          ? {
+              survivalTimeSec: Math.floor(this.soloElapsedSec),
+              hidesUsed: this.soloHidesUsed,
+              doorsInteracted: this.soloDoorsInteracted,
+              notesFound: p.readNotes.size,
+              totalNotes: NOTES.length,
+              seedCode: formatSeedCode(this.currentMapSeed),
+              topologyLabel: this.currentLayout.summary.topologyLabel,
+              modeLabel: this.activeDifficultyRules.badgeLabel,
+              patientCount: this.soloPatients.length,
+            }
+          : null,
     });
   }
 

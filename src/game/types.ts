@@ -264,6 +264,21 @@ export interface HudSnapshot {
   ghostBoundaryHit: boolean;
   ghostLivingSurvivorsCount: number;
   ghostSpectatingIndex: number;
+  // Solo Survival & Escape mode telemetry
+  soloBreakerActivated: boolean;
+  soloObjective: string | null;
+  soloOutcome: 'playing' | 'escaped' | 'caught';
+  soloOutcomeStats: {
+    survivalTimeSec: number;
+    hidesUsed: number;
+    doorsInteracted: number;
+    notesFound: number;
+    totalNotes: number;
+    seedCode: string;
+    topologyLabel: string;
+    modeLabel: string;
+    patientCount: number;
+  } | null;
 }
 
 export interface PlayerSimulationState {

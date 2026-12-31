@@ -114,8 +114,30 @@ export class NetworkClient {
           },
         );
       };
-      if (this.socket.connected) send();
-      else this.socket.once('connect', send);
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        this.socket?.off('connect', onConnect);
+        resolve({
+          ok: false,
+          error:
+            'No LAN host server detected. Multiplayer requires running the Node server on local Wi-Fi — Solo Survival works 100% offline here.',
+        });
+      }, 4000);
+      const onConnect = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        send();
+      };
+      if (this.socket.connected) {
+        settled = true;
+        window.clearTimeout(timer);
+        send();
+      } else {
+        this.socket.once('connect', onConnect);
+      }
     });
   }
 
@@ -138,8 +160,30 @@ export class NetworkClient {
           },
         );
       };
-      if (this.socket.connected) send();
-      else this.socket.once('connect', send);
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        this.socket?.off('connect', onConnect);
+        resolve({
+          ok: false,
+          error:
+            'No LAN host server detected. Multiplayer requires running the Node server on local Wi-Fi — Solo Survival works 100% offline here.',
+        });
+      }, 4000);
+      const onConnect = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        send();
+      };
+      if (this.socket.connected) {
+        settled = true;
+        window.clearTimeout(timer);
+        send();
+      } else {
+        this.socket.once('connect', onConnect);
+      }
     });
   }
 

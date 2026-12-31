@@ -34,6 +34,7 @@ export interface MultiplayerInteractOptions {
     meta?: { pickupKind?: 'battery' | 'key'; chargeAmount?: number },
   ) => void;
   onEmitSound?: (payload: ClientSoundPayload) => void;
+  onSoloBreaker?: () => { activated: boolean; toast: string };
 }
 
 export class InteractionSystem {
@@ -191,8 +192,10 @@ export class InteractionSystem {
           id,
           kind: 'breaker',
           label: 'B1 Emergency Breaker',
-          prompt: isMultiplayer ? 'Reset B1 Emergency Breaker' : 'Inspect B1 Breaker Box',
-          subPrompt: isMultiplayer ? 'Stabilizes Ward lighting (Loud relay noise)' : 'Auxiliary power panel',
+          prompt: 'Reset B1 Emergency Breaker',
+          subPrompt: isMultiplayer
+            ? 'Stabilizes Ward lighting (Loud relay noise)'
+            : 'Restores power & unlocks Reception Exit (Loud relay noise)',
           distance: hit.distance,
         };
         return this.currentTarget;
@@ -225,7 +228,7 @@ export class InteractionSystem {
           lockerRuntime.targetAngle = 0;
         }, 700);
         audio.playLockerSound(false);
-        if (options.isMultiplayer && options.onEmitSound) {
+        if (options.onEmitSound) {
           options.onEmitSound({
             x: lockerRuntime.spec.x,
             y: lockerRuntime.spec.y,
@@ -283,10 +286,13 @@ export class InteractionSystem {
         audio.playDoorSound('locked', spec.style, doorPos);
       } else if (res.outcome === 'unlocked') {
         audio.playDoorSound('unlock', spec.style, doorPos);
+        options.onEmitSound?.({ x: spec.x, y: spec.y, z: spec.z, kind: 'door' });
       } else if (res.outcome === 'opened') {
         audio.playDoorSound('open', spec.style, doorPos);
+        options.onEmitSound?.({ x: spec.x, y: spec.y, z: spec.z, kind: 'door' });
       } else {
         audio.playDoorSound('close', spec.style, doorPos);
+        options.onEmitSound?.({ x: spec.x, y: spec.y, z: spec.z, kind: 'door' });
       }
       return { toast: res.message };
     }
@@ -300,7 +306,7 @@ export class InteractionSystem {
         lockerRuntime.targetAngle = 0;
       }, 280);
       audio.playLockerSound(true);
-      if (options.isMultiplayer && options.onEmitSound) {
+      if (options.onEmitSound) {
         options.onEmitSound({
           x: lockerRuntime.spec.x,
           y: lockerRuntime.spec.y,
@@ -338,7 +344,14 @@ export class InteractionSystem {
         options.onNetworkInteract({ kind: 'breaker', targetId: target.id });
         return {};
       }
-      return { toast: 'Sub-Level B1 Emergency Breaker — Used in Multiplayer extraction.' };
+      if (options.onSoloBreaker) {
+        const res = options.onSoloBreaker();
+        if (res.activated) {
+          audio.playDoorSound('unlock');
+        }
+        return { toast: res.toast };
+      }
+      return { toast: 'Sub-Level B1 Emergency Breaker.' };
     }
 
     if (target.kind === 'note') {
