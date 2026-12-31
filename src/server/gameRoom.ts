@@ -929,6 +929,12 @@ export class GameRoom {
     const basementDoorLocked = Boolean(
       this.layout.doors.find((d) => d.id === 'door_basement')?.locked,
     );
+    const lockedDoorIds = new Set<string>();
+    for (const d of this.layout.doors) {
+      if (d.locked && !this.unlockedDoors.has(d.id)) {
+        lockedDoorIds.add(d.id);
+      }
+    }
 
     // 4. Step each independent instance of THE PATIENT
     for (const patient of this.patients) {
@@ -941,6 +947,7 @@ export class GameRoom {
         claimedTargets,
         this.temporarilyLockedDoors,
         basementDoorLocked,
+        lockedDoorIds,
       );
 
       if (caughtPlayerId) {

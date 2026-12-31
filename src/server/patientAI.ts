@@ -377,6 +377,7 @@ export class PatientInstance {
     claimedTargets: Map<string, number>,
     temporarilyLockedDoors?: Set<string>,
     basementDoorLocked = true,
+    lockedDoorIds?: Set<string>,
   ): { caughtPlayerId: string | null } {
     const safeDt = Math.min(Math.max(dt, 0), 0.05);
     const basementUnlocked = !basementDoorLocked || unlockedDoors.has('door_basement');
@@ -514,7 +515,7 @@ export class PatientInstance {
       );
 
       if (directSight) {
-        this.moveToward(goalX, goalZ, chaseSpeed, safeDt, colliders, openDoors, temporarilyLockedDoors);
+        this.moveToward(goalX, goalZ, chaseSpeed, safeDt, colliders, openDoors, temporarilyLockedDoors, lockedDoorIds);
       } else {
         // Navigate via waypoint path toward target's last known position
         const startWp = findNearestWaypoint(this.x, this.y, this.z, this.waypoints);
@@ -528,7 +529,7 @@ export class PatientInstance {
             temporarilyLockedDoors,
           );
         }
-        this.followPath(chaseSpeed, safeDt, colliders, openDoors, temporarilyLockedDoors);
+        this.followPath(chaseSpeed, safeDt, colliders, openDoors, temporarilyLockedDoors, lockedDoorIds);
       }
     } else if (this.state === 'investigate') {
       this.stateTimer -= safeDt;
@@ -543,6 +544,7 @@ export class PatientInstance {
           colliders,
           openDoors,
           temporarilyLockedDoors,
+          lockedDoorIds,
         );
         if (arrived) {
           this.pauseTimer = 1.4 / Math.max(0.75, speedMult);
@@ -560,6 +562,7 @@ export class PatientInstance {
             colliders,
             openDoors,
             temporarilyLockedDoors,
+            lockedDoorIds,
           );
         } else {
           this.pauseTimer = 1.4 / Math.max(0.75, speedMult);
@@ -602,6 +605,7 @@ export class PatientInstance {
           colliders,
           openDoors,
           temporarilyLockedDoors,
+          lockedDoorIds,
         );
         if (arrived) {
           this.pauseTimer = 1.15 / Math.max(0.75, speedMult);
@@ -640,6 +644,7 @@ export class PatientInstance {
         colliders,
         openDoors,
         temporarilyLockedDoors,
+        lockedDoorIds,
       );
       if (arrived && this.rand() < 0.35) {
         this.pauseTimer = (0.65 + this.rand() * 1.1) / Math.max(0.8, speedMult);
@@ -725,6 +730,7 @@ export class PatientInstance {
     colliders: AABB2D[],
     openDoors: Set<string>,
     blockedDoors?: Set<string>,
+    lockedDoorIds?: Set<string>,
   ): boolean {
     if (this.path.length === 0) return true;
     const wp = this.waypointMap.get(this.path[0]);
@@ -740,7 +746,7 @@ export class PatientInstance {
       return this.path.length === 0;
     }
 
-    this.moveToward(wp.x, wp.z, moveSpeed, dt, colliders, openDoors, blockedDoors);
+    this.moveToward(wp.x, wp.z, moveSpeed, dt, colliders, openDoors, blockedDoors, lockedDoorIds);
     return false;
   }
 
@@ -752,6 +758,7 @@ export class PatientInstance {
     colliders: AABB2D[],
     openDoors: Set<string>,
     blockedDoors?: Set<string>,
+    lockedDoorIds?: Set<string>,
   ): void {
     const dx = tx - this.x;
     const dz = tz - this.z;
@@ -766,15 +773,14 @@ export class PatientInstance {
     const nz = this.z + (dz / dist) * step;
 
     // Resolve against walls (ignore unlocked doors since THE PATIENT pushes through hospital corridors,
-    // while respecting locked/temporarily sealed containment doors)
+    // while strictly respecting all dynamically locked and temporarily sealed containment doors)
     const allPassableDoors = new Set<string>(openDoors);
     for (const box of colliders) {
-      if (
-        box.doorId &&
-        box.doorId !== 'door_basement' &&
-        box.doorId !== 'door_storage_b' &&
-        !blockedDoors?.has(box.doorId)
-      ) {
+      if (!box.doorId) continue;
+      const isLocked = lockedDoorIds
+        ? lockedDoorIds.has(box.doorId)
+        : box.doorId === 'door_basement' || box.doorId === 'door_storage_b';
+      if (!isLocked && !blockedDoors?.has(box.doorId)) {
         allPassableDoors.add(box.doorId);
       }
     }
