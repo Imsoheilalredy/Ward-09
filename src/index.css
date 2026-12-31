@@ -172,32 +172,42 @@
   }
 }
 
-.anim-modal-reveal {
+.anim-modal-reveal,
+.ward-modal-reveal {
   animation: wardModalReveal 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.anim-countdown-stamp {
+.anim-countdown-stamp,
+.ward-countdown-pulse {
   animation: wardCountdownPulse 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.anim-row-reveal {
+.anim-row-reveal,
+.ward-row-reveal {
   animation: wardRowReveal 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.anim-ghost-awaken {
+.anim-ghost-awaken,
+.ward-ghost-awaken {
   animation: wardGhostAwaken 2.8s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.anim-chase-pulse {
+.anim-chase-pulse,
+.ward-chase-pulse {
   animation: wardChasePulse 1.15s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .anim-modal-reveal,
+  .ward-modal-reveal,
   .anim-countdown-stamp,
+  .ward-countdown-pulse,
   .anim-row-reveal,
+  .ward-row-reveal,
   .anim-ghost-awaken,
-  .anim-chase-pulse {
+  .ward-ghost-awaken,
+  .anim-chase-pulse,
+  .ward-chase-pulse {
     animation: none !important;
   }
 }

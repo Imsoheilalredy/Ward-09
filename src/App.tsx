@@ -33,6 +33,8 @@ import { LobbyModal } from './components/LobbyModal';
 import { MatchEndModal } from './components/MatchEndModal';
 import { SettingsPanel } from './components/SettingsPanel';
 import { LandscapeGate } from './components/LandscapeGate';
+import { SoloSetupModal } from './components/SoloSetupModal';
+import { SoloOutcomeModal } from './components/SoloOutcomeModal';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -93,6 +95,10 @@ const INITIAL_HUD: HudSnapshot = {
   ghostBoundaryHit: false,
   ghostLivingSurvivorsCount: 0,
   ghostSpectatingIndex: 0,
+  soloBreakerActivated: false,
+  soloObjective: null,
+  soloOutcome: 'playing',
+  soloOutcomeStats: null,
 };
 
 export default function App() {
@@ -106,6 +112,7 @@ export default function App() {
   const [platformEnv, setPlatformEnv] = useState(() => detectBrowserPlatformEnv());
   const [dismissedPortraitGate, setDismissedPortraitGate] = useState<boolean>(false);
   const [showTitleSettings, setShowTitleSettings] = useState<boolean>(false);
+  const [showSoloSetup, setShowSoloSetup] = useState<boolean>(false);
 
   // Stage 02/03 LAN Multiplayer UI state
   const [showLobby, setShowLobby] = useState<boolean>(false);
@@ -176,7 +183,7 @@ export default function App() {
       },
       autoStart,
     );
-    engine.applySettings(loadSettings());
+    engine.applySettings(settings);
     engineRef.current = engine;
 
     const net = new NetworkClient({
@@ -228,11 +235,7 @@ export default function App() {
     });
     netRef.current = net;
 
-    net.fetchLanInfo().then((info) => {
-      if (info.urls.length > 0) {
-        setLanInfo(info);
-      }
-    });
+
 
     return () => {
       net.dispose();
@@ -272,7 +275,19 @@ export default function App() {
   }, [roomSnapshot, localPlayerId]);
 
   const showMatchEnd = Boolean(roomSnapshot && roomSnapshot.status === 'ended');
-  const modalActive = showLobby || showMatchEnd || showTitleSettings || showLandscapeGate;
+  const showSoloOutcome = Boolean(
+    !hud.isMultiplayer &&
+      hud.phase === 'playing' &&
+      hud.soloOutcome !== 'playing' &&
+      hud.soloOutcomeStats,
+  );
+  const modalActive =
+    showLobby ||
+    showMatchEnd ||
+    showTitleSettings ||
+    showSoloSetup ||
+    showSoloOutcome ||
+    showLandscapeGate;
 
   useEffect(() => {
     engineRef.current?.setModalOpen(modalActive);
@@ -284,7 +299,25 @@ export default function App() {
     if (platformProfile === 'mobile') {
       requestLandscapeOrientationLock().catch(() => {});
     }
-    engineRef.current?.startGame(platformProfile === 'desktop');
+    setShowTitleSettings(false);
+    setShowSoloSetup(true);
+  };
+
+  const handleLaunchSolo = (opts: {
+    matchMode: MatchModeId;
+    customConfig: CustomMatchConfig;
+    seed: number;
+  }) => {
+    if (platformProfile === 'mobile') {
+      requestLandscapeOrientationLock().catch(() => {});
+    }
+    setShowSoloSetup(false);
+    engineRef.current?.startSoloWithConfig({
+      matchMode: opts.matchMode,
+      customConfig: opts.customConfig,
+      seed: opts.seed,
+      requestLock: platformProfile === 'desktop',
+    });
   };
 
   const handleOpenMultiplayer = () => {
@@ -383,7 +416,7 @@ export default function App() {
       <div ref={canvasMountRef} className="fixed inset-0 w-full h-full" />
 
       {/* Title Screen Overlay over Live 3D Corridor Tour */}
-      {hud.phase === 'title' && !showLobby && !showMatchEnd && !showTitleSettings && (
+      {hud.phase === 'title' && !showLobby && !showMatchEnd && !showTitleSettings && !showSoloSetup && (
         <TitleOverlay
           onStart={handleStartSolo}
           onOpenMultiplayer={handleOpenMultiplayer}
@@ -455,7 +488,7 @@ export default function App() {
       )}
 
       {/* Active First-Person / Ghost Mode HUD */}
-      {hud.phase === 'playing' && !showMatchEnd && !showLobby && (
+      {hud.phase === 'playing' && !showMatchEnd && !showLobby && !showSoloOutcome && (
         <>
           <GameHud
             hud={hud}
@@ -463,7 +496,7 @@ export default function App() {
             onToggleMute={() => engineRef.current?.toggleMute()}
             onOpenPause={() => engineRef.current?.pauseGame()}
             onCloseNote={() => engineRef.current?.closeNote()}
-            onRequestLock={() => engineRef.current?.startGame(true)}
+            onRequestLock={() => engineRef.current?.requestPointerLock()}
             onGhostPrevTarget={() => engineRef.current?.cycleGhostSpectateTarget(-1)}
             onGhostNextTarget={() => engineRef.current?.cycleGhostSpectateTarget(1)}
             onGhostToggleCam={() => engineRef.current?.toggleGhostCameraMode()}
@@ -511,6 +544,26 @@ export default function App() {
           onRematch={handleRematch}
           onReturnToLobby={() => netRef.current?.returnToLobby()}
           onLeaveRoom={handleLeaveRoom}
+        />
+      )}
+
+      {/* Solo Survival Setup Modal (Difficulty, Custom Rules & Seed) */}
+      {hud.phase === 'title' && showSoloSetup && !showLobby && !showMatchEnd && (
+        <SoloSetupModal
+          initialSeed={hud.mapSeed}
+          onStartSolo={handleLaunchSolo}
+          onClose={() => setShowSoloSetup(false)}
+        />
+      )}
+
+      {/* Solo Survival Victory / Defeat Modal */}
+      {showSoloOutcome && hud.soloOutcome !== 'playing' && hud.soloOutcomeStats && (
+        <SoloOutcomeModal
+          outcome={hud.soloOutcome}
+          stats={hud.soloOutcomeStats}
+          onRetrySameSeed={() => engineRef.current?.restartGame(true)}
+          onNewSeed={() => engineRef.current?.restartGame(false)}
+          onReturnToTitle={() => engineRef.current?.returnToTitle()}
         />
       )}
 
