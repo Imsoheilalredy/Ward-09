@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -150,6 +150,14 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
 }) => {
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const [sprintToggle, setSprintToggle] = useState(false);
+
+  // Keep sprint button state synced when player hides, crouches, becomes ghost, or pauses
+  useEffect(() => {
+    if (sprintToggle && (hud.isHiding || hud.isCrouching || hud.isGhost || hud.phase !== 'playing')) {
+      setSprintToggle(false);
+      onToggleSprint(false);
+    }
+  }, [sprintToggle, hud.isHiding, hud.isCrouching, hud.isGhost, hud.phase, onToggleSprint]);
 
   const stickTouchId = useRef<number | null>(null);
   const stickOrigin = useRef({ x: 0, y: 0 });

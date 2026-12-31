@@ -356,6 +356,28 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
 
+          {/* Compact Top-Center Mobile Solo Objective Strip */}
+          {!hud.isMultiplayer && hud.soloObjective && (
+            <div
+              className="fixed top-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2.5 py-1 bg-[#0b100e]/88 border border-[#324038] font-mono-tech text-[10px] text-[#cfd4c8] max-w-[44vw]"
+              data-testid="solo-status-bar"
+            >
+              <span className={`uppercase tracking-wider font-semibold shrink-0 ${getModeAccentClass(hud.matchMode)}`}>
+                {hud.isCustomMatch ? 'CUSTOM' : hud.matchModeShortTag}
+              </span>
+              <span
+                className={`truncate ${hud.soloBreakerActivated ? 'text-[#9ac4a4] font-semibold' : 'text-[#dcd7c4]'}`}
+                title={hud.soloObjective}
+              >
+                {hud.soloObjective}
+              </span>
+              <span className="flex items-center gap-1 tabular-nums text-[#d6c785] shrink-0">
+                <Clock className="w-3 h-3 text-[#a69b6c]" aria-hidden="true" />
+                {formatTimer(hud.matchElapsedSec)}
+              </span>
+            </div>
+          )}
+
           {/* Compact Top-Center Mobile Multiplayer Status */}
           {hud.isMultiplayer && (
             <div
@@ -468,6 +490,51 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             )}
           </div>
+
+          {/* TOP-CENTER: Compact Solo Objective & Survival Telemetry Strip */}
+          {!hud.isMultiplayer && hud.soloObjective && (
+            <div
+              className="fixed top-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-3.5 py-1.5 bg-[#0b100e]/86 border border-[#324038] font-mono-tech text-xs text-[#cfd4c8] max-w-[54vw]"
+              data-testid="solo-status-bar"
+            >
+              <span
+                data-testid="hud-difficulty-badge"
+                className={`uppercase tracking-[0.14em] font-semibold shrink-0 ${getModeAccentClass(hud.matchMode)}`}
+              >
+                {hud.isCustomMatch ? 'CUSTOM' : hud.matchModeShortTag}
+              </span>
+              <span className="text-[#3e4c44]" aria-hidden="true">|</span>
+              <span
+                className={`truncate ${hud.soloBreakerActivated ? 'text-[#9ac4a4] font-semibold' : 'text-[#dedac7]'}`}
+                title={hud.soloObjective}
+              >
+                {hud.soloObjective}
+              </span>
+              <span className="text-[#3e4c44]" aria-hidden="true">|</span>
+              <span className="inline-flex items-center gap-1.5 tabular-nums text-[#d6c785] shrink-0">
+                <Clock className="w-3.5 h-3.5 text-[#a89c6a]" aria-hidden="true" />
+                {formatTimer(hud.matchElapsedSec)}
+              </span>
+              {hud.powerState !== 'normal' && (
+                <>
+                  <span className="text-[#3e4c44]" aria-hidden="true">|</span>
+                  <span className="inline-flex items-center gap-1 text-[#d9846c] uppercase tracking-wider shrink-0">
+                    {hud.powerState === 'blackout' ? (
+                      <>
+                        <ZapOff className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Blackout</span>
+                      </>
+                    ) : (
+                      <>
+                        <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Surge</span>
+                      </>
+                    )}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
 
           {/* TOP-CENTER: Compact Icon-Led Desktop Multiplayer Status Strip */}
           {hud.isMultiplayer && (
